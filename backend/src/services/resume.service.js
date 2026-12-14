@@ -46,7 +46,7 @@ class ResumeService {
                     buffer = file.buffer;
                 }
                 else if (file.path && fs_1.default.existsSync(file.path)) {
-                    buffer = fs_1.default.readFileSync(file.path);
+                    buffer = await fs_1.default.promises.readFile(file.path);
                 }
                 if (!buffer) {
                     console.error("[Resume upload] No buffer or readable file path — cannot pre-extract text");
@@ -54,16 +54,11 @@ class ResumeService {
                 else {
                     const extracted = await (0, analysis_service_1.extractTextFromBuffer)(buffer, ext, file.originalname, file.path);
                     if (extracted.trim()) {
-                        await database_1.default.resume.update({
+                        return await database_1.default.resume.update({
                             where: { id: resume.id },
                             data: { storedResumeText: extracted.slice(0, 500000) },
-                        });
-                        const refreshed = await database_1.default.resume.findFirst({
-                            where: { id: resume.id, userId },
                             include: { analysis: true },
                         });
-                        if (refreshed)
-                            return refreshed;
                     }
                     else {
                         console.warn(`[Resume upload] Extraction yielded 0 words for ${file.originalname} — analyze will likely fail until user uploads a text-based PDF/DOCX.`);

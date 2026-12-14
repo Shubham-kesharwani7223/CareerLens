@@ -193,7 +193,7 @@ async function extractTextFromBuffer(buffer, ext, fileLabel, pdfFallbackPath) {
             console.log(`[Parser] PDF ${fileLabel}: ${buffer.length} bytes → pdf-parse word count: ${w}` +
                 (w === 0
                     ? " (empty — may be image-only or protected)"
-                    : ` — preview: ${(rawText || "").slice(0, 120).replace(/\s+/g, " ")}…`));
+                    : ""));
         }
         else {
             // eslint-disable-next-line @typescript-eslint/no-require-imports
@@ -209,7 +209,7 @@ async function extractTextFromBuffer(buffer, ext, fileLabel, pdfFallbackPath) {
     }
     // PDF + weak/empty result + we have an LLM key → try Gemini Vision (multimodal PDF read).
     const needsVision = ext === ".pdf" &&
-        (0, llm_service_1.isLlmAvailable)() &&
+        (0, llm_service_1.isGeminiOcrAvailable)() &&
         (!rawText.trim() || countWords(rawText) < MIN_WORDS_TRY_GEMINI_AFTER_PDF);
     if (needsVision) {
         let visionPath = pdfFallbackPath;
@@ -1872,16 +1872,10 @@ class AnalysisService {
      * or yields less text (typical on Vercel: `/tmp` is not shared across serverless invocations).
      */
     async _extractResumeTextPreferringStored(resume) {
-        let resumeText = await extractTextFromFile(resume.fileUrl);
-        const storedRaw = (resume.storedResumeText ?? "").trim();
-        const storedUsable = storedRaw.length > 0 && !looksLikeExtractionPlaceholder(storedRaw);
-        const fileW = countWords(resumeText);
-        const storedW = storedUsable ? countWords(storedRaw) : 0;
-        if (storedUsable && storedW > fileW) {
-            console.log(`[Parser] Preferring storedResumeText (${storedW} words) over file extraction (${fileW} words) for "${resume.fileName}"`);
-            resumeText = storedRaw;
-        }
-        return resumeText;
+        const stored = (resume.storedResumeText ?? "").trim();
+        if (countWords(stored) >= MIN_WORDS_FOR_SCORING && !looksLikeExtractionPlaceholder(stored)) return stored;
+        const fresh = await extractTextFromFile(resume.fileUrl);
+        return !looksLikeExtractionPlaceholder(stored) && countWords(stored) > countWords(fresh) ? stored : fresh;
     }
     async analyzeResume(resumeId, userId) {
         const resume = await database_1.default.resume.findFirst({
@@ -1914,25 +1908,16 @@ class AnalysisService {
         let keywords;
         let missingKeywords;
         let suggestions;
-        // ── Try LLM first ──
-        if ((0, llm_service_1.isLlmAvailable)()) {
-            console.log("[Analysis] Using Gemini AI...");
-            console.log(`[Analysis] Resume text being sent to Gemini (${resumeText.split(/\s+/).filter(Boolean).length} words):`);
-            console.log(`[Analysis] First 500 chars: ${resumeText.slice(0, 500)}`);
-            let llmResult;
-            try {
-                llmResult = await (0, llm_service_1.llmAnalyzeResume)(resumeText);
-            }
-            catch (err) {
-                if (err instanceof errorHandler_1.RateLimitError)
-                    throw err;
-                console.error("[Analysis] LLM threw unexpectedly:", err instanceof Error ? err.message : String(err));
-                throw new http_errors_1.ClientError("AI Analysis failed, please try again.", 503, "AI_ANALYSIS_FAILED");
-            }
-            if (!llmResult) {
-                console.error("[Analysis] LLM returned no usable result (invalid JSON or empty after retries)");
-                throw new http_errors_1.ClientError("AI Analysis failed, please try again.", 503, "AI_ANALYSIS_FAILED");
-            }
+        let metrics = null;
+        let analysisSource = "local_nlp";
+        // Bounded AI attempt; every unavailable/invalid/overloaded result falls back locally.
+        let llmResult = null;
+        try {
+            llmResult = await (0, llm_service_1.llmAnalyzeResume)(resumeText);
+        } catch {
+            console.warn("[Analysis] AI failed; using local NLP");
+        }
+        if (llmResult && !isDegenerateAnalysis(llmResult.ats_score, llmResult.skills_score, llmResult.experience_score, llmResult.education_score, llmResult.projects_score)) {
             atsScore = llmResult.ats_score;
             skillsScore = llmResult.skills_score;
             experienceScore = llmResult.experience_score;
@@ -1941,62 +1926,22 @@ class AnalysisService {
             keywords = llmResult.matched_keywords;
             missingKeywords = llmResult.missing_keywords;
             suggestions = llmResult.suggestions;
-            // Store dimensional metrics for this request
-            this._lastMetrics = {
+            metrics = {
                 grammarScore: llmResult.grammar_score ?? 70,
                 impactScore: llmResult.impact_score ?? 60,
                 formattingScore: llmResult.formatting_score ?? 70,
                 keywordScore: llmResult.keyword_score ?? 65,
             };
-            console.log(`[Analysis] ✅ LLM analysis complete — ATS: ${atsScore}%`);
-            // ── Sanity check: catch degenerate LLM output (e.g., ats=1, all sections=0)
-            // and fall through to rule-based engine, which uses real text patterns.
-            if (isDegenerateAnalysis(atsScore, skillsScore, experienceScore, educationScore, projectsScore)) {
-                console.warn(`[Analysis] ⚠️ LLM returned degenerate scores (ats=${atsScore}, ` +
-                    `skills=${skillsScore}, exp=${experienceScore}, edu=${educationScore}, ` +
-                    `proj=${projectsScore}) — falling back to rule-based engine`);
-                const fb = this._ruleBasedAnalysis(resumeText, resume.fileName);
-                ({ atsScore, skillsScore, experienceScore, educationScore, projectsScore, keywords, missingKeywords, suggestions } = fb);
-            }
-        }
-        else {
-            // No API key — use rule-based engine
+            analysisSource = "groq";
+        } else {
             const fb = this._ruleBasedAnalysis(resumeText, resume.fileName);
             ({ atsScore, skillsScore, experienceScore, educationScore, projectsScore, keywords, missingKeywords, suggestions } = fb);
         }
-        // ── Final safety net ──
-        // If even the rule-based engine produced nothing useful (e.g., text extraction
-        // gave us a stub like "could not be parsed"), preserve previous good data if
-        // any, otherwise apply the minimum-score fallback with a guidance message.
         if (isDegenerateAnalysis(atsScore, skillsScore, experienceScore, educationScore, projectsScore)) {
-            const prev = resume.analysis;
-            if (prev && prev.skillsScore > 0) {
-                const wordCount = resumeText.split(/\s+/).filter(Boolean).length;
-                if (wordCount >= 20) {
-                    await database_1.default.resume.update({
-                        where: { id: resumeId },
-                        data: { storedResumeText: resumeText.slice(0, 500000) },
-                    });
-                }
-                console.log("[Analysis] Preserving previous analysis data (current extraction failed)");
-                return prev;
-            }
-            console.warn("[Analysis] All analyzers returned degenerate output — applying guidance fallback");
-            atsScore = 15;
-            skillsScore = 10;
-            experienceScore = 10;
-            educationScore = 10;
-            projectsScore = 5;
-            keywords = ["(unable to extract — upload text-based PDF)"];
-            missingKeywords = ["(upload a text-based PDF for keyword analysis)"];
-            suggestions = [
-                "⚠️ Your resume is image-based or scanned — text could not be extracted for analysis.",
-                "For accurate results: Open your resume in Word/Google Docs → File → Export/Save as PDF. This creates a text-based PDF.",
-                "Include a Skills section listing technologies: Python, React, AWS, Docker, etc.",
-                "Add quantified achievements: 'Reduced load time by 40%' not 'Improved performance'",
-                "Ensure clear section headings: Summary, Experience, Skills, Education, Projects",
-            ];
+            throw new http_errors_1.ClientError("Could not calculate a reliable score from this resume. Check the document text and try again.", 422, "INSUFFICIENT_ANALYSIS");
         }
+        const score = (n) => Math.max(0, Math.min(100, Math.round(Number(n) || 0)));
+        [atsScore, skillsScore, experienceScore, educationScore, projectsScore] = [atsScore, skillsScore, experienceScore, educationScore, projectsScore].map(score);
         // Enrich keywords with NLP-detected soft skills (Soft:Label) for visualizations / preview fallbacks
         const nlpSoft = AnalysisEngine.findSoftSkillsInText(resumeText);
         for (const s of nlpSoft) {
@@ -2010,20 +1955,17 @@ class AnalysisService {
         const MAX_STORED_TEXT = 500000;
         const textToStore = resumeText.slice(0, MAX_STORED_TEXT);
         await database_1.default.resume.update({ where: { id: resumeId }, data: { atsScore, storedResumeText: textToStore } });
-        // Upsert analysis
-        const analysis = await database_1.default.analysis.upsert({
-            where: { resumeId },
-            update: { skillsScore, experienceScore, educationScore, projectsScore, suggestions, keywords, missingKeywords },
-            create: { resumeId, skillsScore, experienceScore, educationScore, projectsScore, suggestions, keywords, missingKeywords },
-        });
-        // Attach dimensional metrics (not stored in DB, computed per-request)
-        const metrics = this._lastMetrics || {
+        metrics = metrics || {
             grammarScore: Math.min(Math.round(atsScore * 1.05), 100),
             impactScore: Math.round(experienceScore * 0.9),
             formattingScore: Math.round((skillsScore + educationScore) / 2),
             keywordScore: Math.round(skillsScore * 0.95),
         };
-        return { ...analysis, metrics };
+        const fields = { skillsScore, experienceScore, educationScore, projectsScore, suggestions, keywords, missingKeywords, analysisSource, metrics };
+        const analysis = await database_1.default.analysis.upsert({
+            where: { resumeId }, update: fields, create: { resumeId, ...fields },
+        });
+        return { ...analysis, atsScore, analysisSource, metrics };
     }
     /** Rule-based fallback (NLP + pattern matching) */
     _ruleBasedAnalysis(resumeText, fileName) {

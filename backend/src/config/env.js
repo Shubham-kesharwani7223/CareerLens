@@ -75,6 +75,13 @@ exports.env = {
   CORS_ORIGIN:
     process.env.CORS_ORIGIN || "http://localhost:3000",
 
+  GROQ_API_KEY: (process.env.GROQ_API_KEY || "").trim(),
+  GROQ_MODEL: (process.env.GROQ_MODEL || "openai/gpt-oss-20b").trim(),
+  RESUME_AI_MODE: (process.env.RESUME_AI_MODE || "hybrid").trim().toLowerCase(),
+  GROQ_SCORE_TIMEOUT_MS: process.env.GROQ_SCORE_TIMEOUT_MS || "3000",
+  GROQ_MAX_CONCURRENCY: process.env.GROQ_MAX_CONCURRENCY || "4",
+  GEMINI_OCR_TIMEOUT_MS: process.env.GEMINI_OCR_TIMEOUT_MS || "8000",
+
   GEMINI_API_KEY: (process.env.GEMINI_API_KEY || "").trim(),
   GEMINI_TEXT_MODEL: (
     process.env.GEMINI_TEXT_MODEL || "gemini-3.8-flash"

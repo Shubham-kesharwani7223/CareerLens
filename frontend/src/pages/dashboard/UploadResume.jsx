@@ -9,9 +9,11 @@ import { toast } from "sonner";
 import { Card, CardContent, CardHeader, CardTitle, } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { resumeApi } from "@/api/resume";
+import { BulkResumeUpload } from "@/components/BulkResumeUpload";
 import { SAMPLE_RESUMES } from "@/data/sampleResumes";
 export function UploadResumePage() {
     const navigate = useNavigate();
+    const [batchBusy, setBatchBusy] = useState(false);
     const [file, setFile] = useState(null);
     const [isUploading, setIsUploading] = useState(false);
     const [isAnalyzing, setIsAnalyzing] = useState(false);
@@ -19,7 +21,7 @@ export function UploadResumePage() {
     const [uploadProgress, setUploadProgress] = useState(0);
     const [loadingSample, setLoadingSample] = useState(null);
     const handleSample = (sample) => {
-        if (loadingSample || isUploading || isAnalyzing)
+        if (loadingSample || isUploading || isAnalyzing || batchBusy)
             return;
         ReactGA.event({
             category: "Resume Features",
@@ -82,7 +84,7 @@ export function UploadResumePage() {
         noKeyboard: true,
     });
     const handleUpload = async () => {
-        if (!file || isUploading || isAnalyzing)
+        if (!file || isUploading || isAnalyzing || batchBusy)
             return;
         ReactGA.event({
             category: "Resume Features",
@@ -111,14 +113,14 @@ export function UploadResumePage() {
                 description: "CareerLens is preparing your AI analysis.",
             });
             try {
-                await resumeApi.analyze(resume.id);
+                const result = await resumeApi.analyze(resume.id);
                 ReactGA.event({
                     category: "AI Analysis",
                     action: "Analysis_Complete",
                     label: "Resume successfully processed by AI",
                 });
                 toast.success("Analysis complete!", {
-                    description: "Opening your personalized resume insights.",
+                    description: result.analysisSource === "local_nlp" ? "Local NLP analysis is ready." : "Opening your personalized resume insights.",
                 });
             }
             catch (analysisError) {
@@ -127,9 +129,7 @@ export function UploadResumePage() {
                     "Your resume was uploaded, but analysis could not complete. You can retry from the Analysis page.";
                 toast.error(message, { id: "upload-analyze" });
             }
-            window.setTimeout(() => {
-                navigate(`/analysis?resumeId=${resume.id}`);
-            }, 1000);
+            navigate(`/analysis?resumeId=${resume.id}`);
         }
         catch (uploadError) {
             window.clearInterval(progressInterval);
@@ -152,7 +152,7 @@ export function UploadResumePage() {
         setUploadError("");
         setUploadProgress(0);
     };
-    const busy = isUploading || isAnalyzing;
+    const busy = isUploading || isAnalyzing || batchBusy;
     return (_jsxs("div", { className: "mx-auto w-full max-w-5xl space-y-7 rounded-2xl bg-[#f7f0e5] p-1 text-[#29182f] dark:bg-[#090811] dark:text-[#fbf7ff]", children: [_jsxs(motion.section, { initial: { opacity: 0, y: 16 }, animate: { opacity: 1, y: 0 }, transition: { duration: 0.35 }, className: "flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between", children: [_jsxs("div", { children: [_jsxs("div", { className: "mb-2 inline-flex items-center gap-2 rounded-full border border-[#e4d6dc] bg-[#fffaf2] px-3 py-1.5 text-xs font-semibold text-[#79557e] dark:border-[#49344f] dark:bg-[#17101d] dark:text-[#e0cce6]", children: [_jsx(Sparkles, { className: "h-3.5 w-3.5 text-[#b18a36] dark:text-[#e5c16e]" }), "CAREERLENS WORKSPACE"] }), _jsx("h1", { className: "text-2xl font-bold tracking-tight text-[#29182f] dark:text-[#fbf7ff] sm:text-3xl", children: "Upload Your Resume" }), _jsx("p", { className: "mt-2 max-w-2xl text-sm leading-6 text-[#796a7d] dark:text-[#c5b8ce] sm:text-base", children: "Turn your resume into a clearer career roadmap with AI-powered insights, ATS scoring, and personalized recommendations." })] }), _jsxs("div", { className: "flex shrink-0 items-center gap-2 self-start rounded-xl border border-[#e4d6dc] bg-[#fffaf2] px-3 py-2.5 text-xs font-medium text-[#796a7d] dark:border-[#49344f] dark:bg-[#17101d] dark:text-[#c5b8ce] sm:self-auto", children: [_jsx(ShieldCheck, { className: "h-4 w-4 text-emerald-600 dark:text-emerald-400" }), "Private and secure"] })] }), _jsx(motion.section, { initial: { opacity: 0, y: 16 }, animate: { opacity: 1, y: 0 }, transition: { duration: 0.4, delay: 0.05 }, children: _jsxs(Card, { className: "overflow-hidden rounded-2xl border border-[#e4d6dc] bg-[#fffaf2] text-[#29182f] shadow-sm dark:border-[#3c2b43] dark:bg-[#17101d] dark:text-[#fbf7ff]", children: [_jsxs(CardHeader, { className: "pb-4", children: [_jsxs(CardTitle, { className: "flex items-center gap-3 text-xl text-[#29182f] dark:text-[#fbf7ff]", children: [_jsx("span", { className: "flex h-11 w-11 items-center justify-center rounded-xl bg-[#f4ead3] text-[#9b7628] dark:bg-[#b18a36]/15 dark:text-[#e5c16e]", children: _jsx(FileText, { className: "h-5 w-5" }) }), "Resume File"] }), _jsx("p", { className: "pl-14 text-sm text-[#796a7d] dark:text-[#c5b8ce]", children: "Choose the latest version of your resume to get started." })] }), _jsxs(CardContent, { className: "space-y-5", children: [_jsxs("div", { ...getRootProps(), className: `group relative flex min-h-[220px] cursor-pointer flex-col items-center justify-center rounded-2xl border-2 border-dashed px-5 py-8 text-center transition-all duration-200 sm:min-h-[245px] ${isDragActive
                                         ? "scale-[1.01] border-[#89658a] bg-[#f0e4f1] dark:border-[#c49bca] dark:bg-[#76577c]/15"
                                         : "border-[#d8cbd9] bg-[#fcf6ed] hover:border-[#a17da5] hover:bg-[#f8f0f5] dark:border-[#49344f] dark:bg-[#120d17] dark:hover:border-[#89658a] dark:hover:bg-[#211626]"}`, onClick: open, children: [_jsx("input", { ...getInputProps() }), _jsx(motion.div, { animate: isDragActive ? { scale: 1.08, y: -3 } : { scale: 1, y: 0 }, transition: { type: "spring", stiffness: 300, damping: 20 }, className: `mb-4 flex h-16 w-16 items-center justify-center rounded-2xl transition-colors ${isDragActive
@@ -163,18 +163,18 @@ export function UploadResumePage() {
                                                             }, className: "font-semibold text-[#79557e] underline-offset-4 hover:underline dark:text-[#d5b6df]", children: "Click to upload" }), " ", "or drag and drop"] }), _jsx("p", { className: "mt-2 text-sm text-[#796a7d] dark:text-[#b9a9c2]", children: "PDF or DOCX \u00B7 Maximum file size 5MB" }), _jsxs("div", { className: "mt-5 flex flex-wrap items-center justify-center gap-2", children: [_jsx("span", { className: "rounded-lg border border-[#e4d6dc] bg-[#fffaf2] px-3 py-1 text-xs font-medium text-[#796a7d] dark:border-[#49344f] dark:bg-[#17101d] dark:text-[#c5b8ce]", children: ".PDF" }), _jsx("span", { className: "rounded-lg border border-[#e4d6dc] bg-[#fffaf2] px-3 py-1 text-xs font-medium text-[#796a7d] dark:border-[#49344f] dark:bg-[#17101d] dark:text-[#c5b8ce]", children: ".DOCX" })] })] }))] }), _jsx(AnimatePresence, { children: file && (_jsx(motion.div, { initial: { opacity: 0, height: 0, y: -8 }, animate: { opacity: 1, height: "auto", y: 0 }, exit: { opacity: 0, height: 0, y: -8 }, className: "overflow-hidden", children: _jsxs("div", { className: "flex items-center gap-3 rounded-xl border border-[#d7c6d9] bg-[#f5edf5] p-3 dark:border-[#49344f] dark:bg-[#211626] sm:p-4", children: [_jsx("div", { className: "flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-[#e8dce9] text-[#79557e] dark:bg-[#76577c]/25 dark:text-[#d5b6df]", children: _jsx(FileCheck2, { className: "h-5 w-5" }) }), _jsxs("div", { className: "min-w-0 flex-1", children: [_jsx("p", { className: "break-all text-sm font-semibold text-[#29182f] dark:text-[#fbf7ff]", children: file.name }), _jsxs("p", { className: "mt-1 text-xs text-[#796a7d] dark:text-[#c5b8ce]", children: [(file.size / 1024 / 1024).toFixed(2), " MB \u00B7 Ready for analysis"] })] }), _jsx("button", { type: "button", "aria-label": "Remove selected file", disabled: busy, onClick: (event) => {
                                                         event.stopPropagation();
                                                         removeFile();
-                                                    }, className: "flex h-9 w-9 shrink-0 items-center justify-center rounded-lg text-[#796a7d] transition hover:bg-white hover:text-red-600 disabled:opacity-40 dark:text-[#c5b8ce] dark:hover:bg-white/10 dark:hover:text-red-400", children: _jsx(X, { className: "h-4 w-4" }) })] }) })) }), _jsx(AnimatePresence, { children: busy && (_jsxs(motion.div, { initial: { opacity: 0, height: 0 }, animate: { opacity: 1, height: "auto" }, exit: { opacity: 0, height: 0 }, className: "space-y-3 overflow-hidden", children: [_jsxs("div", { className: "flex items-center justify-between gap-3 text-sm", children: [_jsxs("span", { className: "flex items-center gap-2 font-medium text-[#694969] dark:text-[#e0cce6]", children: [isAnalyzing ? (_jsx(Sparkles, { className: "h-4 w-4 animate-pulse text-[#b18a36] dark:text-[#e5c16e]" })) : (_jsx(Loader2, { className: "h-4 w-4 animate-spin text-[#89658a] dark:text-[#d5b6df]" })), isAnalyzing
+                                                    }, className: "flex h-9 w-9 shrink-0 items-center justify-center rounded-lg text-[#796a7d] transition hover:bg-white hover:text-red-600 disabled:opacity-40 dark:text-[#c5b8ce] dark:hover:bg-white/10 dark:hover:text-red-400", children: _jsx(X, { className: "h-4 w-4" }) })] }) })) }), _jsx(AnimatePresence, { children: (isUploading || isAnalyzing) && (_jsxs(motion.div, { initial: { opacity: 0, height: 0 }, animate: { opacity: 1, height: "auto" }, exit: { opacity: 0, height: 0 }, className: "space-y-3 overflow-hidden", children: [_jsxs("div", { className: "flex items-center justify-between gap-3 text-sm", children: [_jsxs("span", { className: "flex items-center gap-2 font-medium text-[#694969] dark:text-[#e0cce6]", children: [isAnalyzing ? (_jsx(Sparkles, { className: "h-4 w-4 animate-pulse text-[#b18a36] dark:text-[#e5c16e]" })) : (_jsx(Loader2, { className: "h-4 w-4 animate-spin text-[#89658a] dark:text-[#d5b6df]" })), isAnalyzing
                                                                 ? "Analyzing your resume..."
                                                                 : "Uploading your resume..."] }), _jsx("span", { className: "shrink-0 font-semibold text-[#79557e] dark:text-[#d5b6df]", children: isAnalyzing ? "Processing" : `${uploadProgress}%` })] }), _jsx("div", { className: "h-2 overflow-hidden rounded-full bg-[#e9dfe8] dark:bg-[#3c2b43]", children: _jsx(motion.div, { className: "h-full rounded-full bg-gradient-to-r from-[#694969] via-[#89658a] to-[#c6a05a]", initial: { width: 0 }, animate: {
                                                         width: isAnalyzing ? "100%" : `${uploadProgress}%`,
                                                     }, transition: {
                                                         duration: isAnalyzing ? 1.5 : 0.25,
                                                         ease: "easeInOut",
-                                                    } }) })] })) }), _jsx(AnimatePresence, { children: uploadError && (_jsxs(motion.div, { initial: { opacity: 0, y: -6 }, animate: { opacity: 1, y: 0 }, exit: { opacity: 0, y: -6 }, className: "flex items-start gap-3 rounded-xl border border-red-200 bg-red-50 p-3 text-sm text-red-700 dark:border-red-900/70 dark:bg-red-950/30 dark:text-red-300", children: [_jsx(AlertCircle, { className: "mt-0.5 h-4 w-4 shrink-0" }), _jsx("p", { children: uploadError })] })) }), _jsx(AnimatePresence, { children: uploadProgress === 100 && !busy && !uploadError && (_jsxs(motion.div, { initial: { opacity: 0, scale: 0.98 }, animate: { opacity: 1, scale: 1 }, className: "flex items-center gap-3 rounded-xl border border-emerald-200 bg-emerald-50 p-3 text-sm text-emerald-800 dark:border-emerald-900/70 dark:bg-emerald-950/30 dark:text-emerald-300", children: [_jsx(CheckCircle2, { className: "h-5 w-5 shrink-0" }), "Resume uploaded successfully. Opening your analysis..."] })) }), _jsxs(Button, { type: "button", className: "h-12 w-full gap-2 rounded-xl border border-[#89658a] bg-gradient-to-r from-[#694969] to-[#89658a] text-sm font-semibold text-white shadow-lg shadow-[#694969]/20 transition hover:brightness-110 disabled:cursor-not-allowed disabled:opacity-50", disabled: !file || busy, isLoading: busy, onClick: handleUpload, children: [isAnalyzing ? (_jsx(Sparkles, { className: "h-4 w-4" })) : (_jsx(Upload, { className: "h-4 w-4" })), isAnalyzing
+                                                    } }) })] })) }), _jsx(AnimatePresence, { children: uploadError && (_jsxs(motion.div, { initial: { opacity: 0, y: -6 }, animate: { opacity: 1, y: 0 }, exit: { opacity: 0, y: -6 }, className: "flex items-start gap-3 rounded-xl border border-red-200 bg-red-50 p-3 text-sm text-red-700 dark:border-red-900/70 dark:bg-red-950/30 dark:text-red-300", children: [_jsx(AlertCircle, { className: "mt-0.5 h-4 w-4 shrink-0" }), _jsx("p", { children: uploadError })] })) }), _jsx(AnimatePresence, { children: uploadProgress === 100 && !busy && !uploadError && (_jsxs(motion.div, { initial: { opacity: 0, scale: 0.98 }, animate: { opacity: 1, scale: 1 }, className: "flex items-center gap-3 rounded-xl border border-emerald-200 bg-emerald-50 p-3 text-sm text-emerald-800 dark:border-emerald-900/70 dark:bg-emerald-950/30 dark:text-emerald-300", children: [_jsx(CheckCircle2, { className: "h-5 w-5 shrink-0" }), "Resume uploaded successfully. Opening your analysis..."] })) }), _jsxs(Button, { type: "button", className: "h-12 w-full gap-2 rounded-xl border border-[#89658a] bg-gradient-to-r from-[#694969] to-[#89658a] text-sm font-semibold text-white shadow-lg shadow-[#694969]/20 transition hover:brightness-110 disabled:cursor-not-allowed disabled:opacity-50", disabled: !file || busy, isLoading: isUploading || isAnalyzing, onClick: handleUpload, children: [isAnalyzing ? (_jsx(Sparkles, { className: "h-4 w-4" })) : (_jsx(Upload, { className: "h-4 w-4" })), isAnalyzing
                                             ? "Analyzing Resume..."
                                             : isUploading
                                                 ? "Uploading Resume..."
-                                                : "Upload & Analyze"] }), _jsxs("p", { className: "flex items-center justify-center gap-2 text-center text-xs text-[#8b7b90] dark:text-[#aa9bb4]", children: [_jsx(ShieldCheck, { className: "h-3.5 w-3.5 shrink-0" }), "Your resume is processed to generate personalized career insights."] })] })] }) }), _jsxs(motion.section, { initial: { opacity: 0, y: 14 }, animate: { opacity: 1, y: 0 }, transition: { duration: 0.35, delay: 0.1 }, className: "space-y-4", children: [_jsxs("div", { className: "relative flex items-center justify-center py-1", children: [_jsx("div", { className: "absolute inset-x-0 top-1/2 border-t border-[#e4d6dc] dark:border-[#3c2b43]" }), _jsx("span", { className: "relative bg-[#f7f0e5] px-4 text-xs font-bold uppercase tracking-[0.16em] text-[#9b8a9e] dark:bg-[#090811] dark:text-[#aa9bb4]", children: "Or explore a sample" })] }), _jsx("div", { className: "grid gap-3 sm:grid-cols-2", children: SAMPLE_RESUMES.map((sample) => {
+                                                : "Upload & Analyze"] }), _jsxs("p", { className: "flex items-center justify-center gap-2 text-center text-xs text-[#8b7b90] dark:text-[#aa9bb4]", children: [_jsx(ShieldCheck, { className: "h-3.5 w-3.5 shrink-0" }), "Your resume is processed to generate personalized career insights."] })] })] }) }), _jsx(BulkResumeUpload, { disabled: isUploading || isAnalyzing || !!loadingSample, onBusyChange: setBatchBusy }), _jsxs(motion.section, { initial: { opacity: 0, y: 14 }, animate: { opacity: 1, y: 0 }, transition: { duration: 0.35, delay: 0.1 }, className: "space-y-4", children: [_jsxs("div", { className: "relative flex items-center justify-center py-1", children: [_jsx("div", { className: "absolute inset-x-0 top-1/2 border-t border-[#e4d6dc] dark:border-[#3c2b43]" }), _jsx("span", { className: "relative bg-[#f7f0e5] px-4 text-xs font-bold uppercase tracking-[0.16em] text-[#9b8a9e] dark:bg-[#090811] dark:text-[#aa9bb4]", children: "Or explore a sample" })] }), _jsx("div", { className: "grid gap-3 sm:grid-cols-2", children: SAMPLE_RESUMES.map((sample) => {
                             const isSampleLoading = loadingSample === sample.id;
                             return (_jsxs(motion.button, { type: "button", onClick: () => handleSample(sample), disabled: !!loadingSample || busy, whileHover: { y: -2 }, whileTap: { scale: 0.99 }, className: `group flex min-w-0 items-center gap-3 rounded-2xl border p-4 text-left transition-all disabled:cursor-not-allowed disabled:opacity-60 sm:p-5 ${isSampleLoading
                                     ? "border-[#89658a] bg-[#f0e4f1] dark:border-[#89658a] dark:bg-[#211626]"
