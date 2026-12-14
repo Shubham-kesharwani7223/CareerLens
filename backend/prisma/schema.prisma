@@ -1,4 +1,3 @@
-
 generator client {
   provider      = "prisma-client-js"
   binaryTargets = ["native", "rhel-openssl-3.0.x"]
@@ -9,103 +8,102 @@ datasource db {
   url      = env("DATABASE_URL")
 }
 
-// ==============================
+// ========================================
 // USER MODEL
-// ==============================
+// ========================================
 
 model User {
-  id                     String   @id @default(auto()) @map("_id") @db.ObjectId
-  name                   String
-  email                  String   @unique
-  password               String
-  role                   String   @default("fresher")
-  isPro                  Boolean  @default(false)
-  isSuspended            Boolean  @default(false)
-  aiCredits              Int      @default(1)
+  id          String  @id @default(auto()) @map("_id") @db.ObjectId
+  name        String
+  email       String  @unique
+  password    String
+  role        String  @default("fresher")
+  isPro       Boolean @default(false)
+  isSuspended Boolean @default(false)
+  aiCredits   Int     @default(1)
 
-  // Subscription system
-  subscriptionCredits    Int?     @default(0)
+  // Subscription and billing
+  subscriptionCredits    Int?    @default(0)
   razorpaySubscriptionId String?
 
   // Referral system
-  referralCode           String?  @unique
-  referredById           String?  @db.ObjectId
+  referralCode String? @unique
+  referredById String? @db.ObjectId
 
-  createdAt              DateTime @default(now())
-  updatedAt              DateTime @updatedAt
+  // Timestamps
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
 
+  // Relationships
   resumes Resume[]
 
   @@map("users")
 }
 
-// ==============================
+// ========================================
 // RESUME MODEL
-// ==============================
+// ========================================
 
 model Resume {
-  id               String   @id @default(auto()) @map("_id") @db.ObjectId
-  userId           String   @db.ObjectId
-  fileUrl          String
-  fileName         String
-  atsScore         Int?
+  id       String @id @default(auto()) @map("_id") @db.ObjectId
+  userId   String @db.ObjectId
+  fileUrl  String
+  fileName String
+  atsScore Int?
 
-  // Cached resume text
+  // Reuse extracted resume text
   storedResumeText String?
 
-  createdAt        DateTime @default(now())
-  updatedAt        DateTime @updatedAt
+  // Timestamps
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
 
-  user User @relation(
-    fields: [userId],
-    references: [id],
-    onDelete: Cascade
-  )
-
+  // Relationships
+  user     User      @relation(fields: [userId], references: [id], onDelete: Cascade)
   analysis Analysis?
 
   @@map("resumes")
 }
 
-// ==============================
+// ========================================
 // RESUME ANALYSIS MODEL
-// ==============================
+// ========================================
 
 model Analysis {
-  id              String   @id @default(auto()) @map("_id") @db.ObjectId
-  resumeId        String   @unique @db.ObjectId
+  id       String @id @default(auto()) @map("_id") @db.ObjectId
+  resumeId String @unique @db.ObjectId
 
-  skillsScore     Int      @default(0)
-  experienceScore Int      @default(0)
-  educationScore  Int      @default(0)
-  projectsScore   Int      @default(0)
-  jobMatchScore   Int      @default(0)
+  // Resume category scores
+  skillsScore     Int @default(0)
+  experienceScore Int @default(0)
+  educationScore  Int @default(0)
+  projectsScore   Int @default(0)
+  jobMatchScore   Int @default(0)
 
+  // Resume recommendations
   suggestions     String[]
   keywords        String[]
   missingKeywords String[]
 
-  // Groq AI / Local NLP
-  analysisSource  String?
+  // Hybrid AI analysis source
+  analysisSource String?
 
   // Request-specific analysis metrics
-  metrics         Json?
+  metrics Json?
 
-  createdAt       DateTime @default(now())
-  updatedAt       DateTime @updatedAt
+  // Timestamps
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
 
-  resume Resume @relation(
-    fields: [resumeId],
-    references: [id],
-    onDelete: Cascade
-  )
+  // Relationships
+  resume Resume @relation(fields: [resumeId], references: [id], onDelete: Cascade)
 
   @@map("analyses")
 }
 
-// ==============================
-// FEEDBACK MODEL
-// ==============================
+// ========================================
+// USER FEEDBACK MODEL
+// ========================================
 
 model Feedback {
   id          String   @id @default(auto()) @map("_id") @db.ObjectId
@@ -118,33 +116,35 @@ model Feedback {
   @@map("feedbacks")
 }
 
-// ==============================
-// PAYMENT MODEL
-// ==============================
+// ========================================
+// RAZORPAY PAYMENT MODEL
+// ========================================
 
 model Payment {
-  id               String   @id @default(auto()) @map("_id") @db.ObjectId
-  paymentId        String   @unique
-  userId           String   @db.ObjectId
-  planId           String
-  amount           Int
-  credits          Int
+  id        String @id @default(auto()) @map("_id") @db.ObjectId
+  paymentId String @unique
+  userId    String @db.ObjectId
+  planId    String
+  amount    Int
+  credits   Int
 
-  refundedAmount   Int?     @default(0)
+  // Refund management
+  refundedAmount   Int?      @default(0)
   refundId         String?
   refundStatus     String?
   refundReason     String?
   lastRefundAmount Int?
   lastRefundAt     DateTime?
 
-  createdAt        DateTime @default(now())
+  // Timestamp
+  createdAt DateTime @default(now())
 
   @@map("payments")
 }
 
-// ==============================
-// ADMIN AUDIT LOG
-// ==============================
+// ========================================
+// ADMIN AUDIT LOG MODEL
+// ========================================
 
 model AdminAuditLog {
   id          String   @id @default(auto()) @map("_id") @db.ObjectId
@@ -153,7 +153,7 @@ model AdminAuditLog {
   action      String
   targetType  String
   targetId    String?
-  reason      String?
+  reason      String
   beforeValue String?
   afterValue  String?
   createdAt   DateTime @default(now())
@@ -161,9 +161,9 @@ model AdminAuditLog {
   @@map("admin_audit_logs")
 }
 
-// ==============================
-// GAMIFICATION CREDIT GRANT
-// ==============================
+// ========================================
+// GAMIFICATION CREDIT GRANT MODEL
+// ========================================
 
 model CreditGrant {
   id         String   @id @default(auto()) @map("_id") @db.ObjectId
